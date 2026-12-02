@@ -22,9 +22,6 @@ export default function Navbar() {
             <Link href="/" className="text-gray-700 hover:text-blue-600 dark:text-gray-300 dark:hover:text-blue-400">
               Home
             </Link>
-            <Link href="/services" className="text-gray-700 hover:text-blue-600 dark:text-gray-300 dark:hover:text-blue-400">
-              Services
-            </Link>
             <Link href="/about" className="text-gray-700 hover:text-blue-600 dark:text-gray-300 dark:hover:text-blue-400">
               About
             </Link>
@@ -59,13 +56,6 @@ export default function Navbar() {
               onClick={() => setIsOpen(false)}
             >
               Home
-            </Link>
-            <Link 
-              href="/services"
-              className="block px-3 py-2 rounded-md text-gray-700 hover:text-blue-600 dark:text-gray-300 dark:hover:text-blue-400"
-              onClick={() => setIsOpen(false)}
-            >
-              Services
             </Link>
             <Link 
               href="/about"
