@@ -116,6 +116,10 @@ test('templates escape HTML names, attach the fixed PDFs and include CTA and pri
     assert.match(message.text, /If you're in crisis, call or text 988/);
     assert.match(message.text, /\[Mailing address — owner to confirm\]/);
   }
+  for (const message of messages) {
+    assert.match(message.text, /\n\n[^\n]+\n\nWith warmth,\nAlyssa\n/);
+    assert.ok(message.html.indexOf('With warmth,') > message.html.indexOf('clarity call</a>'));
+  }
   assert.match(buildFreebiesEmails('', 'devin@example.com')[0].text, /^Hi friend,/);
   for (const message of messages.slice(0, 2)) assert.match(message.text, /These are coaching tools/);
   assert.doesNotMatch(messages[2].text, /These are coaching tools/);
