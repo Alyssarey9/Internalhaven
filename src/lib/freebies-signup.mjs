@@ -45,12 +45,13 @@ export function createFreebiesHandler({ insert, sendEmail, warn = console.warn, 
     if (!secret) warn('Freebies email: unsubscribe secret missing; unsubscribe links omitted.');
     const scheduledIds = [];
     for (const message of messages.reverse()) {
+      const failed = ({ name, statusCode } = {}) => warn('Freebies email: delivery or scheduling failed.', { subject: message.subject, name, statusCode });
       try {
         const result = await sendEmail(withUnsubscribe(message, scheduledIds, secret));
-        if (result?.error) warn('Freebies email: delivery or scheduling failed.');
+        if (result?.error) failed(result.error);
         else if (message.scheduledAt && result?.data?.id) scheduledIds.push(result.data.id);
-      } catch {
-        warn('Freebies email: delivery or scheduling failed.');
+      } catch (error) {
+        failed(error);
       }
     }
     return Response.json({ success: true });

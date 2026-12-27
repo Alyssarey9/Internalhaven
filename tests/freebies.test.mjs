@@ -83,6 +83,31 @@ test('Resend errors and exceptions do not fail a successful signup', async () =>
   }
 });
 
+test('with an unsubscribe secret, Resend failures are logged by email, status and type without private details', async (t) => {
+  const original = process.env.RESEND_API_KEY;
+  process.env.RESEND_API_KEY = 're_test';
+  t.after(() => {
+    if (original === undefined) delete process.env.RESEND_API_KEY;
+    else process.env.RESEND_API_KEY = original;
+  });
+  const payloads = [], warnings = [];
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    payloads.push(JSON.parse(options.body));
+    return Response.json({ statusCode: 429, name: 'daily_quota_exceeded', message: 'Private devin@example.com' }, { status: 429 });
+  });
+  const handler = createFreebiesHandler({
+    insert: async () => ({ error: null }), sendEmail: sendFreebiesEmail,
+    unsubscribeSecret: () => 'x'.repeat(32), warn: (...args) => warnings.push(args),
+  });
+  assert.deepEqual(await (await handler(request(signup))).json(), { success: true });
+  assert.ok(payloads.every(({ headers }) => headers['List-Unsubscribe-Post'] === 'List-Unsubscribe=One-Click'));
+  assert.deepEqual(warnings, payloads.map(({ subject }) => [
+    'Freebies email: delivery or scheduling failed.', { subject, name: 'daily_quota_exceeded', statusCode: 429 },
+  ]));
+  assert.equal(warnings.length, 3);
+  assert.doesNotMatch(JSON.stringify(warnings), /Private|devin@|Devin/);
+});
+
 test('missing Resend key logs only a static warning and signup succeeds', async (t) => {
   const original = process.env.RESEND_API_KEY;
   delete process.env.RESEND_API_KEY;
