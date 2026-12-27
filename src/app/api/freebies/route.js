@@ -3,6 +3,7 @@ import { sendFreebiesEmail } from '../../../lib/freebies-email.mjs';
 import { createFreebiesHandler } from '../../../lib/freebies-signup.mjs';
 
 export const runtime = 'nodejs';
+export const maxDuration = 60;
 
 export const POST = createFreebiesHandler({
   insert: async (subscriber) => {

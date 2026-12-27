@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { buildFreebiesEmails, sendFreebiesEmail } from '../src/lib/freebies-email.mjs';
 import { createFreebiesHandler } from '../src/lib/freebies-signup.mjs';
+import { verifyUnsubscribeToken } from '../src/lib/freebies-unsubscribe.mjs';
 
 const signup = { fullName: ' Devin Test ', email: ' DEVIN@example.com ' };
 const signupAt = new Date('2026-11-21T12:00:00.000Z');
@@ -13,6 +14,7 @@ function setup({ insertError = null, insertThrows = false, sendError = false, se
   const inserted = [], sent = [], warnings = [];
   const handler = createFreebiesHandler({
     unsubscribeSecret: () => 'test-secret',
+    sleep: async () => {},
     now: () => signupAt,
     insert: async (data) => {
       inserted.push(data);
@@ -97,15 +99,78 @@ test('with an unsubscribe secret, Resend failures are logged by email, status an
   });
   const handler = createFreebiesHandler({
     insert: async () => ({ error: null }), sendEmail: sendFreebiesEmail,
-    unsubscribeSecret: () => 'x'.repeat(32), warn: (...args) => warnings.push(args),
+    unsubscribeSecret: () => 'x'.repeat(32), warn: (...args) => warnings.push(args), sleep: async () => {},
   });
   assert.deepEqual(await (await handler(request(signup))).json(), { success: true });
+  assert.equal(payloads.length, 12);
   assert.ok(payloads.every(({ headers }) => headers['List-Unsubscribe-Post'] === 'List-Unsubscribe=One-Click'));
-  assert.deepEqual(warnings, payloads.map(({ subject }) => [
+  assert.deepEqual(warnings, payloads.filter((_, index) => index % 4 === 0).map(({ subject }) => [
     'Freebies email: delivery or scheduling failed.', { subject, name: 'daily_quota_exceeded', statusCode: 429 },
   ]));
   assert.equal(warnings.length, 3);
   assert.doesNotMatch(JSON.stringify(warnings), /Private|devin@|Devin/);
+});
+
+function fakeTime() {
+  let time = 1000;
+  const waits = [];
+  return { waits, clock: () => time, sleep: async (ms) => { waits.push(ms); time += ms; } };
+}
+
+const rateLimited = (headers) => ({ error: { name: 'rate_limit_exceeded', statusCode: 429 }, headers });
+const ids = ['11111111-1111-4111-8111-111111111111', '22222222-2222-4222-8222-222222222222'];
+
+test('sends are paced under 2 per second, including across signups', async () => {
+  const { clock, sleep } = fakeTime();
+  const startedAt = [];
+  const handler = createFreebiesHandler({
+    insert: async () => ({ error: null }), unsubscribeSecret: () => 'test-secret', clock, sleep,
+    sendEmail: async () => { startedAt.push(clock()); return {}; },
+  });
+  await Promise.all([handler(request(signup)), handler(request(signup))]);
+  assert.equal(startedAt.length, 6);
+  startedAt.sort((a, b) => a - b);
+  for (let index = 1; index < startedAt.length; index++) assert.ok(startedAt[index] - startedAt[index - 1] > 500);
+});
+
+test('a 429 on the welcome email is retried until it sends, keeping both follow-up ids in its unsubscribe link', async () => {
+  const { clock, sleep, waits } = fakeTime();
+  const sent = [], warnings = [];
+  const responses = [{ data: { id: ids[0] } }, { data: { id: ids[1] } }, rateLimited({ 'retry-after': '2' }), rateLimited(), {}];
+  const handler = createFreebiesHandler({
+    insert: async () => ({ error: null }), unsubscribeSecret: () => 'test-secret', clock, sleep,
+    sendEmail: async (message) => { sent.push(message); return responses[sent.length - 1]; },
+    warn: (...args) => warnings.push(args),
+  });
+  await handler(request(signup));
+  assert.equal(sent.length, 5);
+  assert.deepEqual(sent.slice(3), [sent[2], sent[2]]);
+  assert.equal(sent[2].scheduledAt, undefined);
+  const url = new URL(sent[4].headers['List-Unsubscribe'].slice(1, -1));
+  assert.deepEqual(verifyUnsubscribeToken(url.searchParams.get('t'), 'test-secret'), ids);
+  assert.deepEqual(waits, [600, 600, 2000, 2000]);
+  assert.deepEqual(warnings, []);
+});
+
+test('other errors are not retried', async () => {
+  let attempts = 0;
+  const handler = createFreebiesHandler({
+    insert: async () => ({ error: null }), unsubscribeSecret: () => 'test-secret', sleep: async () => {}, warn: () => {},
+    sendEmail: async () => { attempts++; return { error: { name: 'validation_error', statusCode: 422 } }; },
+  });
+  await handler(request(signup));
+  assert.equal(attempts, 3);
+});
+
+test('without a secret the welcome email is sent first', async () => {
+  const sent = [];
+  const handler = createFreebiesHandler({
+    insert: async () => ({ error: null }), unsubscribeSecret: () => undefined, sleep: async () => {}, warn: () => {},
+    sendEmail: async (message) => { sent.push(message); },
+  });
+  await handler(request(signup));
+  assert.equal(sent[0].scheduledAt, undefined);
+  assert.equal(sent.length, 3);
 });
 
 test('missing Resend key logs only a static warning and signup succeeds', async (t) => {
@@ -117,7 +182,7 @@ test('missing Resend key logs only a static warning and signup succeeds', async 
   });
   const warnings = [];
   t.mock.method(console, 'warn', (message) => warnings.push(message));
-  const handler = createFreebiesHandler({ insert: async () => ({ error: null }), sendEmail: sendFreebiesEmail, unsubscribeSecret: () => 'test-secret' });
+  const handler = createFreebiesHandler({ insert: async () => ({ error: null }), sendEmail: sendFreebiesEmail, unsubscribeSecret: () => 'test-secret', sleep: async () => {} });
   assert.deepEqual(await (await handler(request(signup))).json(), { success: true });
   assert.deepEqual(warnings, Array(3).fill('Freebies email: RESEND_API_KEY missing; delivery skipped.'));
 });

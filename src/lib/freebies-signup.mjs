@@ -1,7 +1,25 @@
 import { buildFreebiesEmails } from './freebies-email.mjs';
 import { withUnsubscribe } from './freebies-unsubscribe.mjs';
 
-export function createFreebiesHandler({ insert, sendEmail, warn = console.warn, now = () => new Date(), unsubscribeSecret = () => process.env.FREEBIES_UNSUBSCRIBE_SECRET }) {
+// Resend allows 2 requests per second.
+const SEND_INTERVAL_MS = 600;
+const MAX_RETRIES = 3;
+
+export function createFreebiesHandler({ insert, sendEmail, warn = console.warn, now = () => new Date(), unsubscribeSecret = () => process.env.FREEBIES_UNSUBSCRIBE_SECRET, sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)), clock = Date.now }) {
+  let nextSendAt = 0;
+
+  async function pacedSend(message) {
+    for (let attempt = 0; ; attempt++) {
+      const current = clock();
+      const sendAt = Math.max(current, nextSendAt);
+      nextSendAt = sendAt + SEND_INTERVAL_MS;
+      if (sendAt > current) await sleep(sendAt - current);
+      const result = await sendEmail(message);
+      if (result?.error?.statusCode !== 429 || attempt === MAX_RETRIES) return result;
+      await sleep(Math.min(Number(result.headers?.['retry-after']) || 2 ** attempt, 5) * 1000);
+    }
+  }
+
   return async function POST(request) {
     let input;
     try {
@@ -44,10 +62,11 @@ export function createFreebiesHandler({ insert, sendEmail, warn = console.warn, 
     const secret = unsubscribeSecret();
     if (!secret) warn('Freebies email: unsubscribe secret missing; unsubscribe links omitted.');
     const scheduledIds = [];
-    for (const message of messages.reverse()) {
+    // With a secret, the welcome email goes last: its unsubscribe link needs the follow-ups' ids.
+    for (const message of secret ? messages.reverse() : messages) {
       const failed = ({ name, statusCode } = {}) => warn('Freebies email: delivery or scheduling failed.', { subject: message.subject, name, statusCode });
       try {
-        const result = await sendEmail(withUnsubscribe(message, scheduledIds, secret));
+        const result = await pacedSend(withUnsubscribe(message, scheduledIds, secret));
         if (result?.error) failed(result.error);
         else if (message.scheduledAt && result?.data?.id) scheduledIds.push(result.data.id);
       } catch (error) {
