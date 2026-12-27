@@ -46,7 +46,7 @@ test('already sent/cancelled errors succeed; other failures remain retryable and
 test('reverse scheduling embeds only the remaining scheduled ids in each link', async () => {
   const sent = [];
   const handler = createFreebiesHandler({
-    insert: async () => ({ error: null }), unsubscribeSecret: () => secret,
+    insert: async () => ({ error: null }), unsubscribeSecret: () => secret, sleep: async () => {},
     sendEmail: async (message) => { sent.push(message); return { data: { id: ids[sent.length - 1] } }; },
   });
   const signup = () => new Request('https://example.com', { method: 'POST', body: JSON.stringify({ fullName: 'Devin Test', email: 'devin@example.com' }) });
@@ -65,7 +65,7 @@ test('reverse scheduling embeds only the remaining scheduled ids in each link', 
 test('missing secret omits links and headers but still sends the series', async () => {
   const sent = [], warnings = [];
   const handler = createFreebiesHandler({
-    insert: async () => ({ error: null }), unsubscribeSecret: () => undefined,
+    insert: async () => ({ error: null }), unsubscribeSecret: () => undefined, sleep: async () => {},
     sendEmail: async (message) => { sent.push(message); }, warn: (value) => warnings.push(value),
   });
   await handler(new Request('https://example.com', { method: 'POST', body: JSON.stringify({ fullName: 'Devin Test', email: 'devin@example.com' }) }));
