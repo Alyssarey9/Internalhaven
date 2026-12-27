@@ -97,7 +97,8 @@ test('missing Resend key logs only a static warning and signup succeeds', async 
   assert.deepEqual(warnings, Array(3).fill('Freebies email: RESEND_API_KEY missing; delivery skipped.'));
 });
 
-test('templates escape HTML names, attach the fixed PDFs and include CTA and privacy', () => {
+test('templates escape HTML names, attach the fixed PDFs and include CTA, privacy and mailing address', () => {
+  const mailingAddress = 'Internal Haven, 25109 Macapa Drive, Punta Gorda, FL 33983';
   const messages = buildFreebiesEmails('<Devin&\"\'> Test', 'devin@example.com', signupAt);
   assert.equal(messages.length, 3);
   assert.deepEqual(messages[0].attachments.map(({ filename }) => filename), ['Intro to Life Coaching Workbook.pdf']);
@@ -114,7 +115,8 @@ test('templates escape HTML names, attach the fixed PDFs and include CTA and pri
     assert.match(message.html, /Book a free 45-minute clarity call<\/a>/);
     assert.match(message.text, /https:\/\/www.internalhaven.com\/privacy/);
     assert.match(message.text, /If you're in crisis, call or text 988/);
-    assert.match(message.text, /\[Mailing address — owner to confirm\]/);
+    assert.ok(message.text.includes(`\n${mailingAddress}\nPrivacy Policy:`));
+    assert.ok(message.html.includes(`>${mailingAddress}<br><a href="https://www.internalhaven.com/privacy"`));
   }
   for (const message of messages) {
     assert.match(message.text, /\n\n[^\n]+\n\nWith warmth,\nAlyssa\n/);
