@@ -102,9 +102,8 @@ test('with an unsubscribe secret, Resend failures are logged by email, status an
     unsubscribeSecret: () => 'x'.repeat(32), warn: (...args) => warnings.push(args), sleep: async () => {},
   });
   assert.deepEqual(await (await handler(request(signup))).json(), { success: true });
-  assert.equal(payloads.length, 12);
   assert.ok(payloads.every(({ headers }) => headers['List-Unsubscribe-Post'] === 'List-Unsubscribe=One-Click'));
-  assert.deepEqual(warnings, payloads.filter((_, index) => index % 4 === 0).map(({ subject }) => [
+  assert.deepEqual(warnings, payloads.map(({ subject }) => [
     'Freebies email: delivery or scheduling failed.', { subject, name: 'daily_quota_exceeded', statusCode: 429 },
   ]));
   assert.equal(warnings.length, 3);
@@ -150,6 +149,20 @@ test('a 429 on the welcome email is retried until it sends, keeping both follow-
   assert.deepEqual(verifyUnsubscribeToken(url.searchParams.get('t'), 'test-secret'), ids);
   assert.deepEqual(waits, [600, 600, 2000, 2000]);
   assert.deepEqual(warnings, []);
+});
+
+test('exhausted quota 429s are not retried or waited on', async () => {
+  for (const name of ['daily_quota_exceeded', 'monthly_quota_exceeded']) {
+    const { clock, sleep, waits } = fakeTime();
+    let attempts = 0;
+    const handler = createFreebiesHandler({
+      insert: async () => ({ error: null }), unsubscribeSecret: () => 'test-secret', clock, sleep, warn: () => {},
+      sendEmail: async () => { attempts++; return { error: { name, statusCode: 429 }, headers: { 'retry-after': '3600' } }; },
+    });
+    assert.deepEqual(await (await handler(request(signup))).json(), { success: true });
+    assert.equal(attempts, 3);
+    assert.deepEqual(waits, [600, 600]);
+  }
 });
 
 test('other errors are not retried', async () => {

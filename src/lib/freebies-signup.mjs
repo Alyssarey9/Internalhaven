@@ -15,7 +15,8 @@ export function createFreebiesHandler({ insert, sendEmail, warn = console.warn, 
       nextSendAt = sendAt + SEND_INTERVAL_MS;
       if (sendAt > current) await sleep(sendAt - current);
       const result = await sendEmail(message);
-      if (result?.error?.statusCode !== 429 || attempt === MAX_RETRIES) return result;
+      const retryable = result?.error?.statusCode === 429 && !result.error.name?.endsWith('_quota_exceeded');
+      if (!retryable || attempt === MAX_RETRIES) return result;
       await sleep(Math.min(Number(result.headers?.['retry-after']) || 2 ** attempt, 5) * 1000);
     }
   }
