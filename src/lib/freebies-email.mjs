@@ -14,6 +14,8 @@ const tools = [
   'Emotion Self-Regulation Technique',
 ];
 
+const signOff = ['With warmth,', 'Alyssa Rey', 'Certified Life Coach', 'Internal Haven'];
+
 function escapeHtml(value) {
   return value.replace(/[&<>"']/g, (character) => ({
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
@@ -65,8 +67,8 @@ export function buildFreebiesEmails(fullName, email, signupAt = new Date()) {
     replyTo: 'alyssa@internalhaven.com',
     to: [email],
     subject,
-    text: `Hi ${firstName},\n\n${body.join('\n\n')}\n\nBook a free 45-minute clarity call: ${bookingUrl}\n\n${days < 14 ? "These are coaching tools. They aren't therapy or medical advice.\n\n" : ''}${closing}\n\nWith warmth,\nAlyssa\nInternal Haven\n\nIf you're in crisis, call or text 988 in the US, or contact your local emergency number.\n${mailingAddress}\nPrivacy Policy: ${privacyUrl}`,
-    html: `<div style="background:#F5F0EA;color:#3C3342;padding:24px;font:16px/1.6 Georgia,serif"><div style="max-width:600px;margin:auto;background:white;border-radius:18px;overflow:hidden"><div style="background:#5D4B69;color:#F5F0EA;padding:20px 28px;font:24px Arial,sans-serif">Internal Haven</div><div style="padding:28px"><p>Hi ${escapeHtml(firstName)},</p>${body.map((paragraph) => `<p>${escapeHtml(paragraph)}</p>`).join('')}<p><a href="${bookingUrl}" style="display:inline-block;padding:14px 22px;background:#5D4B69;color:#F5F0EA;border-radius:24px;text-decoration:none;font-weight:bold">Book a free 45-minute clarity call</a></p>${days < 14 ? "<p>These are coaching tools. They aren't therapy or medical advice.</p>" : ''}<p>${escapeHtml(closing)}</p><p>With warmth,<br>Alyssa<br>Internal Haven</p><p style="font-size:14px">If you're in crisis, call or text 988 in the US, or contact your local emergency number.</p><p style="font-size:14px">${mailingAddress}<br><a href="${privacyUrl}">Privacy Policy</a></p></div></div></div>`,
+    text: `Hi ${firstName},\n\n${body.join('\n\n')}\n\nBook a free 45-minute clarity call: ${bookingUrl}\n\n${days < 14 ? "These are coaching tools. They aren't therapy or medical advice.\n\n" : ''}${closing}\n\n${signOff.join('\n')}\n\nIf you're in crisis, call or text 988 in the US, or contact your local emergency number.\n${mailingAddress}\nPrivacy Policy: ${privacyUrl}`,
+    html: `<div style="background:#F5F0EA;color:#3C3342;padding:24px;font:16px/1.6 Georgia,serif"><div style="max-width:600px;margin:auto;background:white;border-radius:18px;overflow:hidden"><div style="background:#5D4B69;color:#F5F0EA;padding:20px 28px;font:24px Arial,sans-serif">Internal Haven</div><div style="padding:28px"><p>Hi ${escapeHtml(firstName)},</p>${body.map((paragraph) => `<p>${escapeHtml(paragraph)}</p>`).join('')}<p><a href="${bookingUrl}" style="display:inline-block;padding:14px 22px;background:#5D4B69;color:#F5F0EA;border-radius:24px;text-decoration:none;font-weight:bold">Book a free 45-minute clarity call</a></p>${days < 14 ? "<p>These are coaching tools. They aren't therapy or medical advice.</p>" : ''}<p>${escapeHtml(closing)}</p><p>${signOff.map(escapeHtml).join('<br>')}</p><p style="font-size:14px">If you're in crisis, call or text 988 in the US, or contact your local emergency number.</p><p style="font-size:14px">${mailingAddress}<br><a href="${privacyUrl}">Privacy Policy</a></p></div></div></div>`,
     ...(days ? { scheduledAt: new Date(signupAt.getTime() + days * 86400000).toISOString() } : {}),
     ...(files.length ? { attachments: files.map((tool) => ({
       filename: `${tool}.pdf`,

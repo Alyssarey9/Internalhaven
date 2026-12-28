@@ -222,7 +222,8 @@ test('templates escape HTML names, attach the fixed PDFs and include CTA, privac
     assert.ok(message.html.includes(`>${mailingAddress}<br><a href="https://www.internalhaven.com/privacy"`));
   }
   for (const message of messages) {
-    assert.match(message.text, /\n\n[^\n]+\n\nWith warmth,\nAlyssa\n/);
+    assert.match(message.text, /\n\n[^\n]+\n\nWith warmth,\nAlyssa Rey\nCertified Life Coach\nInternal Haven\n\n/);
+    assert.ok(message.html.includes('<p>With warmth,<br>Alyssa Rey<br>Certified Life Coach<br>Internal Haven</p>'));
     assert.ok(message.html.indexOf('With warmth,') > message.html.indexOf('clarity call</a>'));
   }
   assert.match(buildFreebiesEmails('', 'devin@example.com')[0].text, /^Hi friend,/);
