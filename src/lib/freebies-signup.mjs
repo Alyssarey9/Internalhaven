@@ -4,20 +4,36 @@ import { withUnsubscribe } from './freebies-unsubscribe.mjs';
 // Resend allows 2 requests per second.
 const SEND_INTERVAL_MS = 600;
 const MAX_RETRIES = 3;
+// Leaves the welcome email, sent last, enough of the route's 60s maxDuration.
+const FOLLOW_UP_BUDGET_MS = 25000;
 
-export function createFreebiesHandler({ insert, sendEmail, warn = console.warn, now = () => new Date(), unsubscribeSecret = () => process.env.FREEBIES_UNSUBSCRIBE_SECRET, sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)), clock = Date.now }) {
+function timeoutError() {
+  return Object.assign(new Error('Timed out'), { name: 'TimeoutError' });
+}
+
+function withTimeout(promise, ms) {
+  if (ms === Infinity) return promise;
+  let timer;
+  const timeout = new Promise((_, reject) => { timer = setTimeout(() => reject(timeoutError()), ms); });
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+}
+
+export function createFreebiesHandler({ insert, sendEmail, warn = console.warn, now = () => new Date(), unsubscribeSecret = () => process.env.FREEBIES_UNSUBSCRIBE_SECRET, sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)), clock = Date.now, followUpBudgetMs = FOLLOW_UP_BUDGET_MS }) {
   let nextSendAt = 0;
 
-  async function pacedSend(message) {
+  async function pacedSend(message, deadline) {
     for (let attempt = 0; ; attempt++) {
       const current = clock();
       const sendAt = Math.max(current, nextSendAt);
+      if (sendAt >= deadline) throw timeoutError();
       nextSendAt = sendAt + SEND_INTERVAL_MS;
       if (sendAt > current) await sleep(sendAt - current);
-      const result = await sendEmail(message);
+      const result = await withTimeout(sendEmail(message), deadline - clock());
       const retryable = result?.error?.statusCode === 429 && !result.error.name?.endsWith('_quota_exceeded');
       if (!retryable || attempt === MAX_RETRIES) return result;
-      await sleep(Math.min(Number(result.headers?.['retry-after']) || 2 ** attempt, 5) * 1000);
+      const retryDelay = Math.min(Number(result.headers?.['retry-after']) || 2 ** attempt, 5) * 1000;
+      if (clock() + retryDelay >= deadline) return result;
+      await sleep(retryDelay);
     }
   }
 
@@ -63,11 +79,12 @@ export function createFreebiesHandler({ insert, sendEmail, warn = console.warn, 
     const secret = unsubscribeSecret();
     if (!secret) warn('Freebies email: unsubscribe secret missing; unsubscribe links omitted.');
     const scheduledIds = [];
+    const followUpDeadline = clock() + followUpBudgetMs;
     // With a secret, the welcome email goes last: its unsubscribe link needs the follow-ups' ids.
     for (const message of secret ? messages.reverse() : messages) {
       const failed = ({ name, statusCode } = {}) => warn('Freebies email: delivery or scheduling failed.', { subject: message.subject, name, statusCode });
       try {
-        const result = await pacedSend(withUnsubscribe(message, scheduledIds, secret));
+        const result = await pacedSend(withUnsubscribe(message, scheduledIds, secret), message.scheduledAt ? followUpDeadline : Infinity);
         if (result?.error) failed(result.error);
         else if (message.scheduledAt && result?.data?.id) scheduledIds.push(result.data.id);
       } catch (error) {
