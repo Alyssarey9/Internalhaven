@@ -229,3 +229,31 @@ test('templates escape HTML names, attach the fixed PDFs and include CTA, privac
   for (const message of messages.slice(0, 2)) assert.match(message.text, /These are coaching tools/);
   assert.doesNotMatch(messages[2].text, /These are coaching tools/);
 });
+
+test('hung follow-up requests time out and the welcome email still sends', { timeout: 5000 }, async () => {
+  const sent = [], warnings = [];
+  const handler = createFreebiesHandler({
+    insert: async () => ({ error: null }), unsubscribeSecret: () => 'test-secret', sleep: async () => {},
+    followUpBudgetMs: 700, warn: (...args) => warnings.push(args),
+    sendEmail: (message) => { sent.push(message); return message.scheduledAt ? new Promise(() => {}) : Promise.resolve({ data: { id: 'welcome' } }); },
+  });
+  assert.deepEqual(await (await handler(request(signup))).json(), { success: true });
+  assert.equal(sent.at(-1).scheduledAt, undefined);
+  assert.equal(warnings[0][1].name, 'TimeoutError');
+});
+
+test('follow-up retries stop at the time budget so the welcome email still sends', async () => {
+  const { clock, sleep } = fakeTime();
+  const sent = [];
+  const handler = createFreebiesHandler({
+    insert: async () => ({ error: null }), unsubscribeSecret: () => 'test-secret', clock, sleep, warn: () => {},
+    followUpBudgetMs: 3000,
+    sendEmail: async (message) => {
+      sent.push(message);
+      return message.scheduledAt ? { error: { name: 'rate_limit_exceeded', statusCode: 429 }, headers: { 'retry-after': '5' } } : { data: { id: 'welcome' } };
+    },
+  });
+  await handler(request(signup));
+  assert.equal(sent.length, 3);
+  assert.equal(sent[2].scheduledAt, undefined);
+});
